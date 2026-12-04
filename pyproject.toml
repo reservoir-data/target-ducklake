@@ -36,6 +36,7 @@ target-ducklake = "target_ducklake.cli:main"
 
 [dependency-groups]
 dev = [
+  "deptry>=0.25",
   { include-group = "testing" },
   { include-group = "typing" },
 ]
@@ -61,7 +62,7 @@ ignore = [
   "CPY001", # missing-copyright-notice
   "ISC001", # single-line-implicit-string-concatenation
 ]
-per-file-ignores."target_ducklake/warehouse.py" = [
+per-file-ignores."src/target_ducklake/warehouse.py" = [
   "S608", # hardcoded-sql-expression: identifiers and literals are quoted by `sql`
 ]
 per-file-ignores."tests/*" = [
@@ -78,3 +79,24 @@ pydocstyle.convention = "google"
 
 [tool.mypy]
 strict = true
+
+[tool.tox]
+requires = [ "tox>=4.55", "tox-uv>=1.35" ]
+env_list = [
+  { prefix = "3.", start = 13 },
+  "dependencies",
+  "typing",
+]
+[tool.tox.env.dependencies]
+description = "check for unused, missing and transitive dependencies"
+dependency_groups = [ "dev" ]
+commands = [ [ "deptry", "src" ] ]
+[tool.tox.env.typing]
+description = "type checks"
+dependency_groups = [ "testing", "typing" ]
+commands = [ [ "mypy", "src", "tests" ] ]
+[tool.tox.env_run_base]
+runner = "uv-venv-lock-runner"
+description = "run unit tests on Python {py_dot_ver}"
+dependency_groups = [ "testing" ]
+commands = [ [ "pytest", { replace = "posargs", default = [ "tests" ], extend = true } ] ]

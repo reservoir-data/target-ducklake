@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from target_ducklake.sql import TableRef, ident, literal, sql_type, table_ref
@@ -26,7 +28,7 @@ from target_ducklake.sql import TableRef, ident, literal, sql_type, table_ref
         ({"anyOf": [{"type": "integer"}, {"type": "string"}]}, "JSON"),
     ],
 )
-def test_sql_type(prop: dict, expected: str) -> None:
+def test_sql_type(prop: dict[str, Any], expected: str) -> None:
     assert sql_type(prop) == expected
 
 
