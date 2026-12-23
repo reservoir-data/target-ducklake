@@ -19,8 +19,19 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Position of a record in its batch file. Used to pick the last one per key.
+SEQUENCE = "_target_ducklake_seq"
+
 _REMOTE_SCHEMES = {"s3", "s3a", "s3n", "r2", "gcs", "gs"}
 _CATALOG_EXTENSIONS = {"postgres": "postgres", "sqlite": "sqlite", "mysql": "mysql"}
+
+
+def _read_json(path: Path, columns: Mapping[str, str]) -> str:
+    types = ", ".join(f"{literal(n)}: {literal(t)}" for n, t in columns.items())
+    return (
+        f"read_json({literal(str(path))}, format = 'newline_delimited', "
+        f"columns = {{{types}}})"
+    )
 
 
 class Warehouse:
@@ -131,36 +142,56 @@ class Warehouse:
         columns: Mapping[str, str],
         keys: Sequence[str],
         path: Path,
-    ) -> None:
-        """Insert (or upsert, when there are keys) a newline-delimited JSON file."""
-        types = ", ".join(f"{literal(n)}: {literal(t)}" for n, t in columns.items())
-        source = (
-            f"(SELECT * FROM read_json(?, format = 'newline_delimited', "
-            f"columns = {{{types}}}))"
-        )
+        constants: Mapping[str, str],
+    ) -> int:
+        """Insert (or upsert, when there are keys) a newline-delimited JSON file.
+
+        With keys, only the record with the highest ``SEQUENCE`` per key is loaded,
+        since MERGE rejects several matches for one key. ``constants`` are column
+        values shared by the whole file. Returns the number of rows written.
+        """
+        file_columns = {n: t for n, t in columns.items() if n not in constants}
+        if keys:
+            file_columns[SEQUENCE] = "BIGINT"
+        selected = ["*"] + [
+            f"{literal(value)}::{columns[name]} AS {ident(name)}"
+            for name, value in constants.items()
+        ]
+        source = f"SELECT {', '.join(selected)} FROM {_read_json(path, file_columns)}"
+        if keys:
+            # Reading only the keys to find the last records takes much less memory
+            # than a window function over whole rows.
+            key_columns = {name: file_columns[name] for name in (*keys, SEQUENCE)}
+            source += (
+                f" WHERE {ident(SEQUENCE)} IN ("
+                f"SELECT max({ident(SEQUENCE)}) FROM {_read_json(path, key_columns)} "
+                f"GROUP BY {', '.join(ident(k) for k in keys)})"
+            )
         qualified = self._qualified(table)
         names = [ident(name) for name in columns]
 
         if not keys:
-            self._con.execute(
+            return self._write(
                 f"INSERT INTO {qualified} ({', '.join(names)}) "
-                f"SELECT {', '.join(names)} FROM {source}",
-                [str(path)],
+                f"SELECT {', '.join(names)} FROM ({source})"
             )
-            return
 
         on = " AND ".join(f"t.{ident(k)} = s.{ident(k)}" for k in keys)
         updates = ", ".join(
             f"{ident(c)} = s.{ident(c)}" for c in columns if c not in keys
         )
         values = ", ".join(f"s.{n}" for n in names)
-        statement = f"MERGE INTO {qualified} AS t USING {source} AS s ON ({on}) "
+        statement = f"MERGE INTO {qualified} AS t USING ({source}) AS s ON ({on}) "
         if updates:
             statement += f"WHEN MATCHED THEN UPDATE SET {updates} "
         statement += (
             f"WHEN NOT MATCHED THEN INSERT ({', '.join(names)}) VALUES ({values})"
         )
-        self._con.execute(statement, [str(path)])
+        return self._write(statement)
+
+    def _write(self, statement: str) -> int:
+        row = self._con.execute(statement).fetchone()
+        return int(row[0]) if row else 0
 
     def maintain(self) -> None:
         """Compact small files and drop snapshots and files no longer needed."""

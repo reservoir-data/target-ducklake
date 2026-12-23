@@ -49,6 +49,42 @@ def test_insert_and_upsert(lake: Lake) -> None:
     assert batched is True
 
 
+def test_last_record_wins_for_equal_typed_keys(lake: Lake) -> None:
+    events = schema(
+        "events",
+        ["at"],
+        at={"type": "string", "format": "date-time"},
+        n={"type": "integer"},
+    )
+    lake.run(
+        [
+            events,
+            record("events", at="2026-01-01T00:00:00Z", n=1),
+            # The same instant, spelled differently.
+            record("events", at="2026-01-01T00:00:00+00:00", n=2),
+        ]
+    )
+    assert lake.query("SELECT n FROM lake.raw.events") == [(2,)]
+
+
+def test_interleaved_streams_and_schema_change_across_flushes(lake: Lake) -> None:
+    config = lake.make_config(batch_size_rows=3)
+    a = schema("a", ["id"], id={"type": "integer"})
+    b = schema("b", [], n={"type": "integer"})
+    lake.run(
+        [
+            a,
+            b,
+            *[r for i in range(5) for r in (record("a", id=i % 2), record("b", n=i))],
+            schema("a", ["id"], id={"type": "integer"}, x={"type": "integer"}),
+            record("a", id=0, x=7),
+        ],
+        config,
+    )
+    assert lake.query("SELECT id, x FROM lake.raw.a ORDER BY id") == [(0, 7), (1, None)]
+    assert lake.query("SELECT n FROM lake.raw.b ORDER BY n") == [(i,) for i in range(5)]
+
+
 def test_append_without_keys(lake: Lake) -> None:
     events = schema("events", [], n={"type": "integer"})
     lake.run([events, record("events", n=1), record("events", n=1)])
