@@ -129,8 +129,9 @@ def test_key_not_in_schema(lake: Lake) -> None:
 def test_invalid_message(lake: Lake) -> None:
     from target_ducklake import Target
 
+    target = Target(lake.config, lake.warehouse, None)  # mypy: ignore[arg-type]
     with pytest.raises(TargetError, match="Line 1"):
-        Target(lake.config, lake.warehouse, None).run(["{not json"])  # mypy: ignore[arg-type]
+        target.run(["{not json"])
 
 
 def test_stream_name_schema_split(lake: Lake) -> None:
