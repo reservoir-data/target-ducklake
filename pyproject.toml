@@ -50,9 +50,6 @@ typing = [
 [tool.hatch.version]
 source = "vcs"
 
-[tool.pytest]
-addopts = ["-ra"]
-
 [tool.ruff]
 line-length = 88
 [tool.ruff.lint]
@@ -66,19 +63,25 @@ per-file-ignores."src/target_ducklake/warehouse.py" = [
   "S608", # hardcoded-sql-expression: identifiers and literals are quoted by `sql`
 ]
 per-file-ignores."tests/*" = [
-  "ANN401", # any-type
+  "ANN201",  # missing-return-type-public-function
+  "ANN401",  # any-type
+  "D",       # pydocstyle
   "PLC0415", # import-outside-top-level
   "PLR2004", # magic-value-comparison
-  "ANN201", # missing-return-type-public-function
-  "D",      # pydocstyle
-  "S101",   # assert
-  "S608",   # hardcoded-sql-expression
-  "SLF001", # private-member-access
+  "S101",    # assert
+  "S608",    # hardcoded-sql-expression
+  "SLF001",  # private-member-access
 ]
 pydocstyle.convention = "google"
 
+[tool.pyproject-fmt]
+table_format = "long"
+
 [tool.mypy]
 strict = true
+
+[tool.pytest]
+addopts = [ "-ra" ]
 
 [tool.tox]
 requires = [ "tox>=4.55", "tox-uv>=1.35" ]
